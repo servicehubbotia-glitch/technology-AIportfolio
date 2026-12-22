@@ -108,6 +108,17 @@ jobs:
               shutil.copyfile(src, dst)
           print(f"Checked {len(names)} public files")
           PY
+      - name: Registrar los códigos HTTP del sitio actual sin publicar
+        if: github.event_name == 'pull_request'
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          for site in "$SITE_URL"; do
+            for path in index.html card/ cv.html .nojekyll README.md card/README.md scripts/check-portfolio.cjs tests/responsive.html; do
+              status=$(curl --silent --max-time 8 --output /dev/null --write-out '%{http_code}' "$site/$path") || status=000
+              echo "$status $site/$path"
+            done
+          done
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
