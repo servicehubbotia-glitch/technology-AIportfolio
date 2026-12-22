@@ -1,0 +1,159 @@
+name: Publicar web
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: node scripts/check-portfolio.cjs
+      - name: Preparar únicamente los archivos públicos
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          names = """
+          assets/botia-overview/halal-light-es.jpg
+          assets/botia-overview/halal-light-nl.jpg
+          assets/botia-overview/halal-light.jpg
+          assets/botia-overview/icon-animal.png
+          assets/botia-overview/icon-enumbers.png
+          assets/botia-overview/icon-flavors.png
+          assets/botia-overview/icon-mujer.png
+          assets/botia-overview/icon-muslim.png
+          assets/botia-overview/icon-sugar.png
+          assets/botia-overview/icon-sweeteners.png
+          assets/botia-overview/icon-texture.png
+          assets/botia-overview/ingredient-light-es.jpg
+          assets/botia-overview/ingredient-light-nl.jpg
+          assets/botia-overview/ingredient-light.jpg
+          assets/botia-overview/ingredient.jpg
+          assets/botia-overview/label.jpg
+          assets/botia-overview/result.jpg
+          assets/botia-overview/robot.png
+          assets/botia-overview/source.jpg
+          assets/botia-overview/sources-light-es.jpg
+          assets/botia-overview/sources-light-nl.jpg
+          assets/botia-overview/sources-light.jpg
+          assets/botia-overview/why-light-es.jpg
+          assets/botia-overview/why-light-nl.jpg
+          assets/botia-overview/why-light.jpg
+          assets/paloma-garcia-muley-portrait-640.webp
+          assets/paloma-garcia-muley-portrait-960.webp
+          botia-overview-es.html
+          botia-overview-nl.html
+          botia-overview.html
+          card/assets/monogram.svg
+          card/assets/paloma-garcia-muley-cv.pdf
+          card/assets/paloma-garcia-muley-qr.png
+          card/card.css
+          card/card.js
+          card/index.html
+          case-studies.css
+          case-studies.html
+          case-studies.js
+          cv.html
+          examples/compare-consolidations.example.js
+          examples/regulatory-watch.sample.json
+          excel-to-app.css
+          excel-to-app.html
+          excel-to-app.js
+          index.html
+          knowledge-monitor-snapshot.json
+          knowledge-monitor.css
+          knowledge-monitor.html
+          knowledge-monitor.js
+          marketing-assets/app-home-es.jpeg
+          marketing-assets/app-results-es.jpeg
+          marketing-assets/front.jpeg
+          marketing-assets/ingredients.jpeg
+          marketing-assets/nutrition.jpeg
+          marketing-assets/robot-greeting.png
+          marketing-assets/robot-magnifier.png
+          marketing-assets/robot-pointing.png
+          marketing-assets/robot-question.png
+          marketing-assets/robot-up.png
+          marketing-campaign-data.json
+          marketing-campaign.css
+          marketing-campaign.html
+          marketing-campaign.js
+          portfolio-navigation.js
+          portfolio-proof-lab.css
+          portfolio-proof-lab.js
+          servicehub.css
+          """.split()
+          root = Path.cwd()
+          site = Path(os.environ["RUNNER_TEMP"]) / "site"
+          site.mkdir()
+          for name in names:
+              src = root / name
+              if not src.is_relative_to(root) or src.resolve(strict=True) != src or not src.is_file():
+                  raise ValueError(f"Expected regular file within checkout: {name}")
+              dst = site / name
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(src, dst)
+          print(f"Checked {len(names)} public files")
+          PY
+      - name: Registrar los códigos HTTP del sitio actual sin publicar
+        if: github.event_name == 'pull_request'
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          for site in "$SITE_URL"; do
+            for path in index.html card/ cv.html .nojekyll README.md card/README.md scripts/check-portfolio.cjs tests/responsive.html; do
+              status=$(curl --silent --max-time 8 --output /dev/null --write-out '%{http_code}' "$site/$path") || status=000
+              echo "$status $site/$path"
+            done
+          done
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: publish
+      - name: Comprobar la web y los 404
+        env:
+          SITE: ${{ steps.publish.outputs.page_url }}
+        run: |
+          check_path() {
+            local expected="$1" path="$2" status
+            for wait in 0 5 15 30 45; do
+              sleep "$wait"
+              status=$(curl --silent --show-error --max-time 12 --output /dev/null --write-out '%{http_code}' "${SITE%/}/$path") || status=000
+              echo "$status $path"
+              if [[ "$status" == "$expected" ]]; then return 0; fi
+            done
+            return 1
+          }
+          for path in index.html card/ cv.html examples/regulatory-watch.sample.json marketing-campaign-data.json knowledge-monitor-snapshot.json; do check_path 200 "$path"; done
+          for path in .nojekyll README.md card/README.md scripts/check-portfolio.cjs tests/responsive.html; do check_path 404 "$path"; done

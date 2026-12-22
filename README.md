@@ -14,7 +14,7 @@ Use the top-right language selector: EN / NL / ES. Share a language-specific URL
 
 ## GitHub Pages
 
-This repository is published from `main` / `/(root)` through GitHub Pages.
+GitHub Actions publishes the files listed in `.github/workflows/publicar-pages.yml` after changes to `main`. Set Pages → Source to GitHub Actions. Keep tests and documentation out of the web artifact. The source repository remains public.
 
 - Website: https://servicehubbotia-glitch.github.io/technology-AIportfolio/
 - Language URLs: `?lang=en`, `?lang=nl`, `?lang=es`
